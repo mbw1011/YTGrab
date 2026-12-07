@@ -170,9 +170,9 @@ enum ConvertFormat: String, CaseIterable, Identifiable, Codable {
         case .webm:
             return "VP9 视频 + Opus 音频，适合放到网页上。编码比较慢。"
         case .remuxMP4:
-            return "不重新编码，只把音视频装进 MP4，几秒就能完成，画质不变。如果原视频是 VP9/AV1 编码，剪辑软件可能仍然无法导入，这时请选「MP4 · H.264」。"
+            return "视频不重新编码，只装进 MP4，很快、画质不变。TrueHD、DTS 等 MP4 / 苹果设备不支持的音轨会转成 AAC，图形字幕会跳过。原视频是 VP9/AV1 时剪辑软件可能仍无法导入，请改用「MP4 · H.264」。"
         case .remuxMKV:
-            return "不重新编码，只换成 MKV，几秒就能完成，画质不变。几乎所有编码都能放进 MKV。"
+            return "不重新编码，只换成 MKV，很快、画质不变。所有音轨和字幕（包括蓝光的图形字幕）都会保留。"
         case .gif:
             return "转成 GIF 动图。「质量」决定帧率（20 / 15 / 10 帧每秒）；分辨率选「不限」时按 480p 输出。GIF 体积很大，建议只转短视频。"
         case .mp3:

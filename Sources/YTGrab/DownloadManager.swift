@@ -177,7 +177,8 @@ final class DownloadManager: ObservableObject {
     }
 
     func startNextIfNeeded() {
-        guard runner == nil else { return }
+        // 转换任务在读取文件信息时 runner 还是 nil，所以也要看 current
+        guard runner == nil, current == nil else { return }
         // 缺少需要的工具时，任务保持“等待中”，装好后会自动开始
         guard let next = tasks.first(where: { $0.status == .waiting && tool(for: $0) != nil }) else {
             updateBadge()
@@ -210,7 +211,7 @@ final class DownloadManager: ObservableObject {
                 current = nil
                 return
             }
-            task.status = .converting
+            task.status = .processing("正在读取文件信息…")
             guard FileManager.default.fileExists(atPath: input) else {
                 failWithoutRunning(task, "找不到源文件，可能已被移动或删除")
                 return
@@ -222,13 +223,63 @@ final class DownloadManager: ObservableObject {
                 failWithoutRunning(task, "无法写入文件夹 \(dir)：\(error.localizedDescription)")
                 return
             }
-            let output = ConvertArguments.outputPath(for: input, in: dir, format: o.format)
-            task.outputPath = output
-            let args = ConvertArguments.arguments(input: input, output: output, options: o)
-            task.appendLog("$ ffmpeg " + args.map(ArgumentBuilder.shellQuote).joined(separator: " "))
-            launch(task, toolName: "ffmpeg", executable: ffmpeg, arguments: args) { [weak task] line in
-                task?.handleFFmpeg(line: line)
+            // 先用 ffprobe 看看文件里有哪些音轨、字幕（在后台做，大文件或网络硬盘可能要一两秒）
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let info = ConvertArguments.probe(input, ffmpegPath: ffmpeg)
+                let free = ConvertArguments.availableSpace(atPath: dir)
+                DispatchQueue.main.async {
+                    self?.launchConversion(task, input: input, options: o, dir: dir,
+                                           ffmpeg: ffmpeg, info: info, freeSpace: free)
+                }
             }
+        }
+        objectWillChange.send()
+        updateBadge()
+    }
+
+    /// 读取完文件信息后，真正开始转换
+    private func launchConversion(_ task: DownloadTask,
+                                  input: String,
+                                  options o: ConvertOptions,
+                                  dir: String,
+                                  ffmpeg: String,
+                                  info: MediaInfo?,
+                                  freeSpace: Int64?) {
+        guard task === current, runner == nil else { return }
+
+        // 读取文件信息期间点了取消
+        if cancelRequested {
+            cancelRequested = false
+            current = nil
+            task.status = .cancelled
+            objectWillChange.send()
+            startNextIfNeeded()
+            updateBadge()
+            return
+        }
+
+        // 只换封装：输出和原文件差不多大，空间不够就别白跑几十分钟
+        if o.format.isRemux, let free = freeSpace,
+           let size = info?.size ?? ConvertArguments.fileSize(input),
+           free < size + 500_000_000 {
+            failWithoutRunning(task, "磁盘空间不够：大约需要 \(ConvertArguments.formatBytes(size))，"
+                               + "保存位置只剩 \(ConvertArguments.formatBytes(free))。可以换一个保存位置")
+            return
+        }
+
+        task.status = .converting
+        if let d = info?.duration, d > 0 { task.duration = d }
+        let output = ConvertArguments.outputPath(for: input, in: dir, format: o.format)
+        task.outputPath = output
+        let args = ConvertArguments.arguments(input: input, output: output, options: o, info: info)
+        task.appendLog("$ ffmpeg " + args.map(ArgumentBuilder.shellQuote).joined(separator: " "))
+        if info == nil {
+            task.appendLog("⚠️ 没能用 ffprobe 读取文件信息，改用保守的转换参数")
+        }
+        task.notes = ConvertArguments.notes(options: o, info: info)
+        for note in task.notes { task.appendLog("ℹ️ " + note) }
+        launch(task, toolName: "ffmpeg", executable: ffmpeg, arguments: args) { [weak task] line in
+            task?.handleFFmpeg(line: line)
         }
         objectWillChange.send()
         updateBadge()

@@ -44,6 +44,8 @@ final class DownloadTask: ObservableObject, Identifiable {
     private var alreadyExists = false
     /// ffmpeg 输出的错误行。最具体的原因常常在前面，最后一行反而比较笼统
     private var errorLines: [String] = []
+    /// 转换时需要告诉用户的事（例如跳过了图形字幕），完成后显示在状态里
+    var notes: [String] = []
 
     init(url: String, options: DownloadOptions) {
         self.job = .download(url: url, options: options)
@@ -113,6 +115,7 @@ final class DownloadTask: ObservableObject, Identifiable {
         speedFactor = nil
         alreadyExists = false
         errorLines = []
+        notes = []
     }
 
     var statusText: String {
@@ -138,7 +141,9 @@ final class DownloadTask: ObservableObject, Identifiable {
         case .processing(let message):
             return itemInfo.isEmpty ? message : itemInfo + " · " + message
         case .finished:
-            return filePaths.count > 1 ? "完成（\(filePaths.count) 个文件）" : "完成"
+            var s = filePaths.count > 1 ? "完成（\(filePaths.count) 个文件）" : "完成"
+            if !notes.isEmpty { s += " · " + notes.joined(separator: "；") }
+            return s
         case .failed(let error):
             return "失败：\(error)"
         case .cancelled:
@@ -272,7 +277,9 @@ final class DownloadTask: ObservableObject, Identifiable {
     private static func looksLikeFFmpegError(_ lower: String) -> Bool {
         let keys = ["error", "invalid", "unknown encoder", "not supported", "no such file",
                     "could not", "not found", "does not contain any stream", "already exists",
-                    "permission denied", "operation not permitted", "no space left"]
+                    "permission denied", "operation not permitted", "no space left",
+                    "moov atom not found", "no decoder found", "decoder not found", "file too large",
+                    "experimental"]
         return keys.contains { lower.contains($0) }
     }
 
@@ -286,14 +293,27 @@ final class DownloadTask: ObservableObject, Identifiable {
             if l.contains("unknown encoder") || l.contains("encoder not found") {
                 return "当前的 ffmpeg 不支持这个编码，请换一种格式（\(e)）"
             }
-            if l.contains("could not find tag for codec") || l.contains("not currently supported in container") {
+            if l.contains("could not find tag for codec") || l.contains("not currently supported in container")
+                || (l.contains("experimental") && l.contains("mp4")) {
                 return "原视频的编码不能直接放进这个格式，请改用需要重新编码的格式，如「MP4 · H.264」"
             }
             if l.contains("no space left") {
                 return "磁盘空间不足"
             }
             if l.contains("permission denied") || l.contains("operation not permitted") {
-                return "没有权限读取源文件或写入保存位置"
+                return "没有权限读取源文件或写入保存位置（外置硬盘请在「系统设置 › 隐私与安全性 › 文件与文件夹」里允许 YTGrab）"
+            }
+            if l.contains("file too large") {
+                return "保存位置的磁盘是 FAT32 格式，存不了 4 GB 以上的文件，请换一个保存位置"
+            }
+            if l.contains("moov atom not found") {
+                return "源文件不完整或已损坏（录制或下载可能中断了）"
+            }
+            if l.contains("no decoder found") || l.contains("decoder not found") {
+                return "ffmpeg 无法解码这个视频（例如 ProRes RAW、BRAW 等相机 RAW 格式）"
+            }
+            if l.contains("does not contain any stream") {
+                return "源文件里没有能转成这个格式的内容（例如对纯音频文件选了视频或 GIF）"
             }
         }
         guard let e = lastError else {
