@@ -29,10 +29,10 @@
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSDownloadsFolderUsageDescription</key>
-    <string>YTGrab 需要把下载的视频保存到“下载”文件夹。</string>
+    <string>YTGrab 需要把下载的视频保存到“下载”文件夹，以及转换这里的视频。</string>
     <key>NSDesktopFolderUsageDescription</key>
-    <string>YTGrab 需要把下载的视频保存到你选择的文件夹。</string>
+    <string>YTGrab 需要把下载或转换的视频保存到你选择的文件夹。</string>
     <key>NSDocumentsFolderUsageDescription</key>
-    <string>YTGrab 需要把下载的视频保存到你选择的文件夹。</string>
+    <string>YTGrab 需要把下载或转换的视频保存到你选择的文件夹。</string>
 </dict>
 </plist>

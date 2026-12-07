@@ -7,7 +7,7 @@ struct QueueView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("下载队列").font(.headline)
+                Text("任务队列").font(.headline)
                 Text(summary)
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -23,7 +23,7 @@ struct QueueView: View {
                     Image(systemName: "tray")
                         .font(.system(size: 36))
                         .foregroundStyle(.tertiary)
-                    Text("还没有任务。粘贴链接后点「下载」就会开始。")
+                    Text("还没有任务。粘贴链接后点「下载」，或者在「转换格式」里添加文件。")
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -62,7 +62,7 @@ struct TaskRow: View {
                     .font(.body.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .help(task.url)
+                    .help(task.source)
 
                 progressBar
 
@@ -72,7 +72,7 @@ struct TaskRow: View {
                     .lineLimit(2)
                     .textSelection(.enabled)
 
-                Text(task.options.summary)
+                Text(task.summary)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -81,12 +81,17 @@ struct TaskRow: View {
 
             HStack(spacing: 6) {
                 switch task.status {
-                case .waiting, .downloading, .processing:
+                case .waiting, .downloading, .converting, .processing:
                     iconButton("xmark.circle", help: "取消") { manager.cancel(task) }
                 case .failed, .cancelled:
-                    iconButton("arrow.clockwise", help: "重试（会接着之前的进度继续）") { manager.retry(task) }
+                    iconButton("arrow.clockwise", help: task.isConversion ? "重新转换" : "重试（会接着之前的进度继续）") {
+                        manager.retry(task)
+                    }
                 case .finished:
                     iconButton("magnifyingglass", help: "在 Finder 中显示") { manager.reveal(task) }
+                    if !task.filePaths.isEmpty {
+                        iconButton("arrow.triangle.2.circlepath", help: "转换格式") { manager.sendToConverter(task) }
+                    }
                 }
                 iconButton("doc.text", help: "查看日志") { task.showLog = true }
                 if !task.isActive {
@@ -96,13 +101,16 @@ struct TaskRow: View {
         }
         .padding(.vertical, 4)
         .contextMenu {
-            Button("复制链接") {
+            Button(task.isConversion ? "复制源文件路径" : "复制链接") {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(task.url, forType: .string)
+                NSPasteboard.general.setString(task.source, forType: .string)
             }
             Button("查看日志") { task.showLog = true }
             if task.status == .finished {
                 Button("在 Finder 中显示") { manager.reveal(task) }
+                if !task.filePaths.isEmpty {
+                    Button("转换格式…") { manager.sendToConverter(task) }
+                }
             }
         }
         .sheet(isPresented: $task.showLog) {
@@ -116,6 +124,14 @@ struct TaskRow: View {
         case .downloading:
             ProgressView(value: task.progress)
                 .progressViewStyle(.linear)
+        case .converting:
+            if task.duration != nil {
+                ProgressView(value: task.progress)
+                    .progressViewStyle(.linear)
+            } else {
+                ProgressView()
+                    .progressViewStyle(.linear)
+            }
         case .processing:
             ProgressView()
                 .progressViewStyle(.linear)
@@ -131,6 +147,8 @@ struct TaskRow: View {
             Image(systemName: "clock").foregroundStyle(.secondary)
         case .downloading:
             Image(systemName: "arrow.down.circle").foregroundStyle(Color.accentColor)
+        case .converting:
+            Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Color.accentColor)
         case .processing:
             Image(systemName: "gearshape.2").foregroundStyle(Color.orange)
         case .finished:
@@ -166,7 +184,7 @@ struct TaskLogSheet: View {
             Text(task.title)
                 .font(.headline)
                 .lineLimit(1)
-            Text(task.url)
+            Text(task.source)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
