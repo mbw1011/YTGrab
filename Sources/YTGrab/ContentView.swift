@@ -15,8 +15,22 @@ struct ContentView: View {
             }
 
             VStack(alignment: .leading, spacing: 12) {
-                inputSection
-                OptionsPanel()
+                Picker("功能", selection: $manager.mode) {
+                    ForEach(WorkMode.allCases) { m in
+                        Text(m.title).tag(m)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 240)
+                .frame(maxWidth: .infinity)
+
+                if manager.mode == .download {
+                    inputSection
+                    OptionsPanel()
+                } else {
+                    ConvertView()
+                }
             }
             .padding()
 
